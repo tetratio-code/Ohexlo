@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Hex Othello (Triangle Placement)</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: rgba(255,255,255,0.06);
+      --text: rgba(255,255,255,0.92);
+      --muted: rgba(255,255,255,0.65);
+      --line: rgba(255,255,255,0.12);
+      --accent: rgba(103, 232, 249, 0.9);
+      --legal: rgba(34,197,94,0.85);
+      --illegal: rgba(239,68,68,0.75);
+    }
+    body{
+      margin:0;
+      background: radial-gradient(1200px 800px at 20% 10%, rgba(99,102,241,0.25), transparent 60%),
+                  radial-gradient(1200px 900px at 80% 20%, rgba(34,197,94,0.18), transparent 55%),
+                  var(--bg);
+      color:var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    }
+    .wrap{
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 18px 14px 24px;
+      display:grid;
+      grid-template-columns: 1fr 310px;
+      gap: 14px;
+    }
+    @media (max-width: 920px){
+      .wrap{ grid-template-columns: 1fr; }
+    }
+    .board{
+      border:1px solid var(--line);
+      border-radius: 16px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.03));
+      overflow:hidden;
+      position:relative;
+    }
+    canvas{ display:block; width:100%; height:auto; }
+    .side{
+      border:1px solid var(--line);
+      border-radius: 16px;
+      background: var(--panel);
+      padding: 14px;
+      display:flex;
+      flex-direction:column;
+      gap: 12px;
+    }
+    h1{
+      font-size: 16px;
+      margin: 0;
+      letter-spacing: 0.3px;
+    }
+    .row{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap: 10px;
+    }
+    .pill{
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border:1px solid var(--line);
+      background: rgba(0,0,0,0.25);
+      color: var(--muted);
+      display:flex;
+      align-items:center;
+      gap: 8px;
+      white-space:nowrap;
+    }
+    .dot{
+      width: 12px; height:12px; border-radius:999px;
+      border:1px solid rgba(255,255,255,0.25);
+      box-shadow: 0 1px 6px rgba(0,0,0,0.35) inset;
+    }
+    .dot.black{ background: #0b0b0d; }
+    .dot.white{ background: #f3f4f6; }
+    button{
+      cursor:pointer;
+      border-radius: 12px;
+      border:1px solid var(--line);
+      background: rgba(255,255,255,0.08);
+      color: var(--text);
+      padding: 10px 12px;
+      font-weight: 600;
+    }
+    button:hover{ background: rgba(255,255,255,0.12); }
+    .hint{
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    .legend{
+      display:grid;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .legend .item{
+      display:flex;
+      align-items:center;
+      gap: 10px;
+    }
+    .swatch{
+      width: 14px; height:14px; border-radius: 5px;
+      border:1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.05);
+    }
+    .swatch.legal{ outline: 2px solid rgba(34,197,94,0.55); }
+    .swatch.last{ outline: 2px solid rgba(103, 232, 249, 0.55); }
+    .mono{ font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="board">
+      <canvas id="cv" width="980" height="760"></canvas>
+    </div>
+
+    <div class="side">
+      <div class="row">
+        <h1>Hex 黑白棋（緊密三角形落子）</h1>
+      </div>
+
+      <div class="row">
+        <div class="pill" id="turnPill">
+          <span class="dot black" id="turnDot"></span>
+          <span>輪到：<b id="turnText">黑</b></span>
+        </div>
+        <button id="resetBtn">重新開始</button>
+      </div>
+
+      <div class="row">
+        <div class="pill">
+          <span>黑：<b id="bCount" class="mono">0</b></span>
+        </div>
+        <div class="pill">
+          <span>白：<b id="wCount" class="mono">0</b></span>
+        </div>
+      </div>
+
+      <div class="legend">
+        <div class="item"><span class="swatch legal"></span>綠框：可落子（符合「最小緊密三角形」）</div>
+        <div class="item"><span class="swatch last"></span>藍框：上一手落子</div>
+      </div>
+
+      <div class="hint">
+        <div><b>可落子規則（本版本定義）</b></div>
+        <div>
+          空格周圍 6 鄰居中，若存在 <b>兩顆已存在棋子</b>，且那兩顆棋子彼此也相鄰，則此空格能與它們構成「最小三角形」→ 可落子。
+        </div>
+        <div style="margin-top:8px;">
+          <b>翻轉規則</b>：六個方向上，只要新棋把對手棋子夾在中間並以己方棋子收尾，就會翻轉被夾住的連續對手棋子。
+        </div>
+        <div style="margin-top:8px;">
+          尚未設定勝利條件；你可以之後再加「無可下者跳過」或「子數多者勝」等。
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // ===== Hex axial coords (q, r) =====
+  // pointy-top axial directions
+  const DIRS = [
+    [ 1, 0], [ 1,-1], [ 0,-1],
+    [-1, 0], [-1, 1], [ 0, 1]
+  ];
+
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+
+  // Board radius (hexagon-shaped board)
+  const RADIUS = 5; // adjust for bigger/smaller
+  const HEX_SIZE = 42; // pixel radius of hex
+  const PADDING = 60;
+
+  // State: Map key "q,r" -> 'B' or 'W'
+  const board = new Map();
+  let current = 'B'; // Black starts
+  let hoveredKey = null;
+  let lastMoveKey = null;
+
+  // Precompute all valid cells in a hexagon of radius RADIUS
+  const cells = [];
+  for (let q = -RADIUS; q <= RADIUS; q++) {
+    const r1 = Math.max(-RADIUS, -q - RADIUS);
+    const r2 = Math.min(RADIUS, -q + RADIUS);
+    for (let r = r1; r <= r2; r++) {
+      cells.push([q, r]);
+    }
+  }
+
+  // === helpers ===
+  const keyOf = (q,r) => `${q},${r}`;
+  const parseKey = (k) => k.split(',').map(Number);
+  const hasCell = (q,r) => {
+    // inside hexagon constraint: |q|<=R, |r|<=R, |q+r|<=R
+    return (Math.abs(q) <= RADIUS && Math.abs(r) <= RADIUS && Math.abs(q + r) <= RADIUS);
+  };
+
+  function axialToPixel(q, r) {
+    // pointy-top axial to pixel
+    const x = HEX_SIZE * Math.sqrt(3) * (q + r/2);
+    const y = HEX_SIZE * 1.5 * r;
+    return [x, y];
+  }
+
+  function hexCorners(cx, cy) {
+    const pts = [];
+    for (let i = 0; i < 6; i++) {
+      const ang = (Math.PI / 180) * (60 * i - 30); // pointy-top
+      pts.push([cx + HEX_SIZE * Math.cos(ang), cy + HEX_SIZE * Math.sin(ang)]);
+    }
+    return pts;
+  }
+
+  function drawHex(q, r, opts = {}) {
+    const [x0,y0] = axialToPixel(q,r);
+    const cx = x0 + cv.width/2;
+    const cy = y0 + cv.height/2;
+    const corners = hexCorners(cx, cy);
+
+    ctx.beginPath();
+    ctx.moveTo(corners[0][0], corners[0][1]);
+    for (let i=1;i<6;i++) ctx.lineTo(corners[i][0], corners[i][1]);
+    ctx.closePath();
+
+    // fill
+    ctx.fillStyle = opts.fill ?? 'rgba(255,255,255,0.03)';
+    ctx.fill();
+
+    // border
+    ctx.lineWidth = opts.lineWidth ?? 1;
+    ctx.strokeStyle = opts.stroke ?? 'rgba(255,255,255,0.10)';
+    ctx.stroke();
+
+    return {cx, cy};
+  }
+
+  function drawPiece(cx, cy, color) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, HEX_SIZE*0.44, 0, Math.PI*2);
+    ctx.closePath();
+    ctx.fillStyle = (color === 'B') ? '#0b0b0d' : '#f3f4f6';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.stroke();
+
+    // subtle highlight
+    ctx.beginPath();
+    ctx.arc(cx - HEX_SIZE*0.12, cy - HEX_SIZE*0.12, HEX_SIZE*0.18, 0, Math.PI*2);
+    ctx.closePath();
+    ctx.fillStyle = (color === 'B') ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.08)';
+    ctx.fill();
+  }
+
+  function neighbors(q, r) {
+    return DIRS.map(([dq,dr]) => [q+dq, r+dr]).filter(([nq,nr]) => hasCell(nq,nr));
+  }
+
+  // Two coords are adjacent if diff is one of DIRS
+  function isAdjacent(aq,ar,bq,br){
+    for (const [dq,dr] of DIRS){
+      if (aq+dq===bq && ar+dr===br) return true;
+    }
+    return false;
+  }
+
+  // ===== rule: densest packing triangle placement =====
+  // Empty cell is legal if among its occupied neighbors, there exists a pair that are adjacent to each other.
+  function isTriangleLegalMove(q, r) {
+    const k = keyOf(q,r);
+    if (board.has(k)) return false;
+    const occ = [];
+    for (const [nq,nr] of neighbors(q,r)){
+      const nk = keyOf(nq,nr);
+      if (board.has(nk)) occ.push([nq,nr]);
+    }
+    if (occ.length < 2) return false;
+
+    // any adjacent pair among occ neighbors
+    for (let i=0;i<occ.length;i++){
+      for (let j=i+1;j<occ.length;j++){
+        const [aq,ar]=occ[i], [bq,br]=occ[j];
+        if (isAdjacent(aq,ar,bq,br)) return true;
+      }
+    }
+    return false;
+  }
+
+  // ===== Othello flipping on hex (6 directions) =====
+  function flipsForMove(q, r, me) {
+    const opp = (me === 'B') ? 'W' : 'B';
+    const flips = [];
+
+    for (const [dq,dr] of DIRS) {
+      const line = [];
+      let cq = q + dq, cr = r + dr;
+      if (!hasCell(cq,cr)) continue;
+
+      while (hasCell(cq,cr)) {
+        const ck = keyOf(cq,cr);
+        const v = board.get(ck);
+        if (!v) { line.length = 0; break; }        // open end: no flip
+        if (v === opp) { line.push([cq,cr]); }
+        if (v === me) { break; }                    // closed by me
+        if (v !== opp && v !== me) { line.length = 0; break; }
+
+        cq += dq; cr += dr;
+      }
+
+      // need end with my piece and have at least one opp in between
+      if (line.length > 0) {
+        const endKey = keyOf(cq,cr);
+        if (board.get(endKey) === me) flips.push(...line);
+      }
+    }
+    return flips;
+  }
+
+  function legalMoves() {
+    const ms = [];
+    for (const [q,r] of cells) {
+      if (!isTriangleLegalMove(q,r)) continue;
+      // You didn't require "must flip" to be legal, so we allow even if flips=0.
+      ms.push([q,r]);
+    }
+    return ms;
+  }
+
+  function place(q, r) {
+    if (!isTriangleLegalMove(q,r)) return false;
+
+    const k = keyOf(q,r);
+    board.set(k, current);
+
+    const flips = flipsForMove(q,r,current);
+    for (const [fq,fr] of flips) {
+      board.set(keyOf(fq,fr), current);
+    }
+
+    lastMoveKey = k;
+    current = (current === 'B') ? 'W' : 'B';
+    updateUI();
+    draw();
+    return true;
+  }
+
+  function counts() {
+    let b=0,w=0;
+    for (const v of board.values()) {
+      if (v==='B') b++;
+      if (v==='W') w++;
+    }
+    return {b,w};
+  }
+
+  function updateUI() {
+    const turnText = document.getElementById('turnText');
+    const turnDot = document.getElementById('turnDot');
+    turnText.textContent = (current === 'B') ? '黑' : '白';
+    turnDot.className = 'dot ' + ((current === 'B') ? 'black' : 'white');
+
+    const {b,w} = counts();
+    document.getElementById('bCount').textContent = b;
+    document.getElementById('wCount').textContent = w;
+  }
+
+  // Convert mouse pixel to nearest hex cell (axial rounding)
+  function pixelToAxial(x, y) {
+    const px = x - cv.width/2;
+    const py = y - cv.height/2;
+
+    const q = (Math.sqrt(3)/3 * px - 1/3 * py) / HEX_SIZE;
+    const r = (2/3 * py) / HEX_SIZE;
+
+    // cube rounding
+    let x1 = q;
+    let z1 = r;
+    let y1 = -x1 - z1;
+
+    let rx = Math.round(x1);
+    let ry = Math.round(y1);
+    let rz = Math.round(z1);
+
+    const xdiff = Math.abs(rx - x1);
+    const ydiff = Math.abs(ry - y1);
+    const zdiff = Math.abs(rz - z1);
+
+    if (xdiff > ydiff && xdiff > zdiff) rx = -ry - rz;
+    else if (ydiff > zdiff) ry = -rx - rz;
+    else rz = -rx - ry;
+
+    return [rx, rz]; // axial q=rx, r=rz
+  }
+
+  function draw() {
+    ctx.clearRect(0,0,cv.width,cv.height);
+
+    // background grid
+    ctx.save();
+    ctx.globalAlpha = 1;
+
+    const movesSet = new Set(legalMoves().map(([q,r]) => keyOf(q,r)));
+
+    // draw cells
+    for (const [q,r] of cells) {
+      const k = keyOf(q,r);
+      const isLegal = movesSet.has(k);
+      const isLast = (k === lastMoveKey);
+
+      let stroke = 'rgba(255,255,255,0.10)';
+      let lineWidth = 1;
+
+      if (isLegal) { stroke = 'rgba(34,197,94,0.55)'; lineWidth = 2; }
+      if (isLast)  { stroke = 'rgba(103,232,249,0.60)'; lineWidth = 2.5; }
+
+      // hover (only if empty)
+      if (hoveredKey === k && !board.has(k)) {
+        stroke = isLegal ? 'rgba(34,197,94,0.95)' : 'rgba(239,68,68,0.75)';
+        lineWidth = 3;
+      }
+
+      const {cx,cy} = drawHex(q,r,{
+        fill: 'rgba(255,255,255,0.02)',
+        stroke, lineWidth
+      });
+
+      // piece
+      const v = board.get(k);
+      if (v) drawPiece(cx,cy,v);
+    }
+
+    // title overlay small
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+    ctx.fillText('Click: 落子 | 綠框: 可落子 | 六角夾子翻轉', 18, cv.height - 18);
+
+    ctx.restore();
+  }
+
+  function reset() {
+    board.clear();
+    current = 'B';
+    hoveredKey = null;
+    lastMoveKey = null;
+
+    // initial setup: two adjacent pieces, black on the right
+    // Put White at (-1,0), Black at (0,0)
+    board.set(keyOf(-1,0), 'W');
+    board.set(keyOf(0,0), 'B');
+
+    updateUI();
+    draw();
+  }
+
+  // events
+  function getMousePos(evt) {
+    const rect = cv.getBoundingClientRect();
+    const scaleX = cv.width / rect.width;
+    const scaleY = cv.height / rect.height;
+    return [
+      (evt.clientX - rect.left) * scaleX,
+      (evt.clientY - rect.top) * scaleY
+    ];
+  }
+
+  cv.addEventListener('mousemove', (e) => {
+    const [mx,my] = getMousePos(e);
+    const [q,r] = pixelToAxial(mx,my);
+    const k = keyOf(q,r);
+    hoveredKey = hasCell(q,r) ? k : null;
+    draw();
+  });
+
+  cv.addEventListener('mouseleave', () => {
+    hoveredKey = null;
+    draw();
+  });
+
+  cv.addEventListener('click', (e) => {
+    const [mx,my] = getMousePos(e);
+    const [q,r] = pixelToAxial(mx,my);
+    if (!hasCell(q,r)) return;
+    place(q,r);
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', reset);
+
+  // init
+  reset();
+})();
+</script>
+</body>
+</html>
